@@ -25,15 +25,3 @@ Follow these steps to get the project running on your local machine:
    ```bash
    git clone [https://github.com/thisYousef/ERP_Future.git](https://github.com/thisYousef/ERP_Future.git)
    cd ERP_Future
-
-2. **Install dependencies:**
-   npm install
-
-3. **Configure Environment Variables: Create a .env file in the root directory and add your credentials:**
-   VITE_SUPABASE_URL=your_supabase_project_url
-   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-
-4. **Start the development server:**
-   npm run dev
-
-   
