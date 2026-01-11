@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: oklch(0.205 0 0);
+}
+
+@layer base {
+
+  *, ::after, ::before {
+    box-sizing: border-box;
+    border-color: var(--color-slate-200, currentColor); 
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    font-family: var(--font-sans); 
+    line-height: 1.5;
+
+  }
+
+  body {
+    margin: 0;
+    padding: 0; 
+    line-height: inherit;
+  }
+}
+
+@layer utilities {
+  @import "tailwindcss/utilities";
+}
