@@ -24,6 +24,7 @@ A modern, scalable ERP solution designed to streamline business operations, mana
 Follow these steps to get the project running on your local machine:
 
 1. **Clone the repository:**
+
    ```bash
    git clone [https://github.com/thisYousef/ERP_Future.git](https://github.com/thisYousef/ERP_Future.git)
    cd ERP_Future
