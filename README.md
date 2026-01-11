@@ -25,3 +25,9 @@ Follow these steps to get the project running on your local machine:
    ```bash
    git clone [https://github.com/thisYousef/ERP_Future.git](https://github.com/thisYousef/ERP_Future.git)
    cd ERP_Future
+   
+## Running the code
+
+  Run `npm i` to install the dependencies.
+
+  Run `npm run dev` to start the development server.
