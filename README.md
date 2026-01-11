@@ -1,24 +1,39 @@
-# Advanced ERP System
+# 🚀 Enterprise Resource Planning (ERP) System
 
-A robust and scalable Enterprise Resource Planning (ERP) solution designed to streamline business operations, manage inventory, and provide real-time data insights.
+A modern, scalable ERP solution designed to streamline business operations, manage inventory, and provide real-time data insights. Built with performance and security in mind.
 
-## Core Features
-- **Comprehensive Dashboard:** Real-time visualization of key business metrics.
-- **Product & Inventory Management:** Full CRUD operations for products with advanced filtering and search.
-- **Secure Authentication:** User management and secure access control powered by Supabase.
-- **Modern UI/UX:** Clean, responsive interface built with modular components for a seamless user experience.
-- **Data Persistence:** Reliable cloud database integration for managing complex business data.
+## ✨ Core Features
+- **Dynamic Dashboard:** Real-time visualization of key performance indicators and business metrics.
+- **Inventory Management:** Full CRUD operations for product catalogs with search, filtering, and status tracking.
+- **Secure Authentication:** Robust user authentication and session management powered by Supabase.
+- **Responsive UI:** A clean, professional, and fully responsive interface optimized for all devices.
+- **Real-time Database:** Reliable cloud data persistence and instant updates.
 
-## Tech Stack
-- **Framework:** [React](https://reactjs.org/) + [Vite](https://vitejs.dev/) (for lightning-fast builds)
-- **Language:** TypeScript
-- **Backend-as-a-Service:** [Supabase](https://supabase.com/) (Auth & Database)
+## 🛠️ Tech Stack
+- **Frontend:** [React](https://reactjs.org/) with [Vite](https://vitejs.dev/)
+- **Language:** [TypeScript](https://www.typescriptlang.org/)
+- **Backend:** [Supabase](https://supabase.com/) (PostgreSQL + Auth)
 - **Styling:** Tailwind CSS
 - **Icons:** Lucide React
-- **Notifications:** SweetAlert2
+- **Alerts:** SweetAlert2
 
-## Local Development
+## ⚙️ Local Development Setup
+
+Follow these steps to get the project running on your local machine:
 
 1. **Clone the repository:**
    ```bash
-   git clone [https://github.com/your-username/your-repo-name.git](https://github.com/your-username/your-repo-name.git)
+   git clone [https://github.com/thisYousef/ERP_Future.git](https://github.com/thisYousef/ERP_Future.git)
+   cd ERP_Future
+
+2. **Install dependencies:**
+   npm install
+
+3. **Configure Environment Variables: Create a .env file in the root directory and add your credentials:**
+   VITE_SUPABASE_URL=your_supabase_project_url
+   VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+
+4. **Start the development server:**
+   npm run dev
+
+   
