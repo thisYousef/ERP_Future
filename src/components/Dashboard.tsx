@@ -189,6 +189,7 @@ export function Dashboard() {
               year: "numeric",
               month: "long",
               day: "numeric",
+              calendar: "gregory",
             })}
           </span>
         </div>
@@ -267,7 +268,9 @@ export function Dashboard() {
                       {(sale.total || 0).toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="p-4 text-slate-500">
-                      {new Date(sale.created_at).toLocaleDateString("ar-EG")}
+                      {new Date(sale.created_at).toLocaleDateString("ar-EG", {
+                        calendar: "gregory",
+                      })}
                     </td>
                   </tr>
                 ))}

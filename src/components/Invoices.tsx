@@ -191,7 +191,7 @@ export function Invoices() {
       <div class="header">
         <h1>فاتورة مبيعات</h1>
         <p>رقم الفاتورة: ${invoice.invoice_number}</p>
-        <p>التاريخ: ${new Date().toLocaleDateString("ar-EG")}</p>
+        <p>التاريخ: ${new Date().toLocaleDateString("ar-EG", { calendar: "gregory" })}</p>
       </div>
 
       <div style="margin-bottom: 20px;">
@@ -343,7 +343,9 @@ export function Invoices() {
                       )}
                     </TableCell>
                     <TableCell>
-                      {new Date(invoice.created_at).toLocaleDateString("ar-EG")}
+                      {new Date(invoice.created_at).toLocaleDateString("ar-EG", {
+                        calendar: "gregory",
+                      })}
                     </TableCell>
                     <TableCell>
                       <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
@@ -496,7 +498,8 @@ export function Invoices() {
                   </p>
                   <p className="font-bold text-slate-900">
                     {new Date(selectedInvoice.created_at).toLocaleDateString(
-                      "ar-EG"
+                      "ar-EG",
+                      { calendar: "gregory" }
                     )}
                   </p>
                 </div>

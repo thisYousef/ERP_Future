@@ -177,7 +177,9 @@ export function SupplierPayments() {
                 {payments.map((p) => (
                   <tr key={p.id} className="border-b hover:bg-slate-50 text-sm">
                     <td className="p-3 text-slate-500">
-                      {new Date(p.created_at).toLocaleDateString("ar-EG")}
+                      {new Date(p.created_at).toLocaleDateString("ar-EG", {
+                        calendar: "gregory",
+                      })}
                     </td>
                     <td className="p-3 font-bold">{p.suppliers_?.name}</td>
                     <td className="p-3 text-emerald-600 font-bold">
