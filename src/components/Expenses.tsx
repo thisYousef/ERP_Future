@@ -134,7 +134,9 @@ export function Expenses() {
             {expenses.map((exp) => (
               <tr key={exp.id} className="border-b hover:bg-slate-50">
                 <td className="p-4 text-slate-500">
-                  {new Date(exp.date).toLocaleDateString("ar-EG")}
+                  {new Date(exp.date).toLocaleDateString("ar-EG", {
+                    calendar: "gregory",
+                  })}
                 </td>
                 <td className="p-4 font-bold">{exp.title}</td>
                 <td className="p-4">

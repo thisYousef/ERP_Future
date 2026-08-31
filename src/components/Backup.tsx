@@ -32,7 +32,12 @@ const backupData = async () => {
       );
 
     // تحميل الملف لجهازك
-    XLSX.writeFile(wb, `Backup_Store_${new Date().toLocaleDateString()}.xlsx`);
+    XLSX.writeFile(
+      wb,
+      `Backup_Store_${new Date().toLocaleDateString(undefined, {
+        calendar: "gregory",
+      })}.xlsx`
+    );
 
     Swal.fire("نجاح", "تم تحميل نسخة احتياطية شاملة بصيغة Excel", "success");
   } catch (error) {

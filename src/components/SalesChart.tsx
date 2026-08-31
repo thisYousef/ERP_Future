@@ -9,7 +9,7 @@ import {
   Legend,
 } from "recharts";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { supabase } from "@/utils/supabase/info";
+import { fetchAllRows } from "@/utils/supabase/info";
 import { useEffect, useState } from "react";
 import { TrendingUp } from "lucide-react";
 
@@ -25,13 +25,10 @@ export function SalesChart() {
     try {
       setLoading(true);
 
-      const [salesRes, expensesRes] = await Promise.all([
-        supabase.from("sales_").select("total, profit, created_at"),
-        supabase.from("expenses_").select("amount, created_at"),
+      const [salesData, expensesData] = await Promise.all([
+        fetchAllRows<any>("sales_", "total, profit, created_at"),
+        fetchAllRows<any>("expenses_", "amount, created_at"),
       ]);
-
-      if (salesRes.error || expensesRes.error)
-        throw salesRes.error || expensesRes.error;
 
       const monthNames = [
         "يناير",
@@ -66,13 +63,13 @@ export function SalesChart() {
       );
 
       // تجميع البيانات (نفس منطقك السابق)
-      salesRes.data?.forEach((sale) => {
+      salesData.forEach((sale) => {
         const month = monthNames[new Date(sale.created_at).getMonth()];
         monthlyMap[month].sales += Number(sale.total) || 0;
         monthlyMap[month].profit += Number(sale.profit) || 0;
       });
 
-      expensesRes.data?.forEach((exp) => {
+      expensesData.forEach((exp) => {
         const month = monthNames[new Date(exp.created_at).getMonth()];
         monthlyMap[month].expenses += Number(exp.amount) || 0;
       });

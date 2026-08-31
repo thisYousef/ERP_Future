@@ -8,7 +8,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { DashboardCard } from "./DashboardCard";
-import { supabase } from "../utils/supabase/info";
+import { fetchAllRows } from "../utils/supabase/info";
 import { Card, CardHeader, CardContent } from "./ui/card";
 import { SalesChart } from "./SalesChart";
 
@@ -38,30 +38,26 @@ export function Dashboard() {
     try {
       setLoading(true);
 
-      // 1. جلب المبيعات
-      const { data: sales, error: salesError } = await supabase
-        .from("sales_")
-        .select("*")
-        .order("created_at", { ascending: false });
+      // 1. جلب المبيعات (كل الصفحات، لأن سوبابيز يحد النتائج بـ 1000 صف)
+      const sales = await fetchAllRows<any>("sales_", "*", {
+        orderColumn: "created_at",
+        ascending: false,
+      });
 
       // 2. جلب المصروفات
-      const { data: expenses, error: expError } = await supabase
-        .from("expenses_")
-        .select("amount");
+      const expenses = await fetchAllRows<any>("expenses_", "amount");
 
       // 3. جلب المنتجات
-      const { data: products } = await supabase
-        .from("products_")
-        .select("quantity, cost, price");
+      const products = await fetchAllRows<any>(
+        "products_",
+        "quantity, cost, price"
+      );
       setProducts(products || []);
 
       // 4. جلب الموردين لحساب المديونية
-      const { data: sups } = await supabase
-        .from("suppliers_")
-        .select("balance");
+      const sups = await fetchAllRows<any>("suppliers_", "balance");
       const totalDebtToSuppliers =
         sups?.reduce((sum, s) => sum + (Number(s.balance) || 0), 0) || 0;
-      if (salesError || expError) throw salesError || expError;
 
       const now = new Date();
       const todayStr = now.toISOString().split("T")[0];
@@ -193,6 +189,7 @@ export function Dashboard() {
               year: "numeric",
               month: "long",
               day: "numeric",
+              calendar: "gregory",
             })}
           </span>
         </div>
@@ -271,7 +268,9 @@ export function Dashboard() {
                       {(sale.total || 0).toLocaleString("ar-EG")} ج.م
                     </td>
                     <td className="p-4 text-slate-500">
-                      {new Date(sale.created_at).toLocaleDateString("ar-EG")}
+                      {new Date(sale.created_at).toLocaleDateString("ar-EG", {
+                        calendar: "gregory",
+                      })}
                     </td>
                   </tr>
                 ))}

@@ -518,7 +518,8 @@ export function Customers() {
                       <tr key={idx} className="border-b hover:bg-slate-50">
                         <td className="p-3 text-xs">
                           {new Date(item.created_at).toLocaleDateString(
-                            "ar-EG"
+                            "ar-EG",
+                            { calendar: "gregory" }
                           )}
                         </td>
                         <td className="p-3 font-bold">{item.displayType}</td>

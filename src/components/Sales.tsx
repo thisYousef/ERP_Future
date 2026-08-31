@@ -321,7 +321,7 @@ export function Sales() {
       <div class="header">
         <h1>فاتورة مبيعات</h1>
         <p>رقم الفاتورة: ${sale.invoiceNumber}</p>
-        <p>التاريخ: ${new Date().toLocaleDateString("ar-EG")}</p>
+        <p>التاريخ: ${new Date().toLocaleDateString("ar-EG", { calendar: "gregory" })}</p>
       </div>
 
       <div style="margin-bottom: 20px;">

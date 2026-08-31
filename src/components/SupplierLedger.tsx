@@ -209,7 +209,9 @@ export function SupplierLedger() {
                     className="border-b hover:bg-slate-50 transition-colors"
                   >
                     <td className="p-4 text-slate-500">
-                      {new Date(item.date).toLocaleDateString("ar-EG")}
+                      {new Date(item.date).toLocaleDateString("ar-EG", {
+                        calendar: "gregory",
+                      })}
                     </td>
                     <td className="p-4">
                       {item.type === "purchase" ? (
