@@ -48,16 +48,16 @@ export function Products() {
   const [filterCategory, setFilterCategory] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const itemsPerPage = 10;
-  const productCategories = [
-    "لابتوب",
-    "شنط وكفرات لابتوب",
-    "فلاشات وكروت",
-    "صوتيات",
-    "PC مكتبي",
-    "شاشات",
-    "كاميرات ومستلزماتها",
-    "اكسسوار",
-  ];
+  // التصنيفات ديناميكية: تُستخرج من المنتجات الموجودة، ويمكن للمستخدم كتابة تصنيف جديد
+  const productCategories = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          products.map((p) => p.itemCategory?.trim()).filter(Boolean) as string[]
+        )
+      ).sort((a, b) => a.localeCompare(b, "ar")),
+    [products]
+  );
 
   useEffect(() => {
     fetchProducts();
@@ -109,7 +109,7 @@ export function Products() {
     // تجهيز البيانات بنفس أسماء الأعمدة في قاعدة البيانات
     const productData = {
       name: formData.name,
-      itemCategory: formData.itemCategory,
+      itemCategory: formData.itemCategory.trim(),
       price: parseFloat(formData.price),
       quantity: parseInt(formData.quantity),
       cost: formData.cost ? parseFloat(formData.cost) : 0,
@@ -335,52 +335,31 @@ export function Products() {
                     placeholder="أدخل اسم المنتج"
                   />
                   {/*        item category box */}
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                    <div className="md:col-span-2 space-y-2 text-right">
-                      <label htmlFor="product-select">اختيار التصنيف</label>
-                      <div>
-                        <select
-                          id="product-select"
-                          value={formData.itemCategory}
-                          required
-                          onChange={(e) =>
-                            setFormData({
-                              ...formData,
-                              itemCategory: e.target.value,
-                            })
-                          }
-                          className="w-56 h-10 px-3 py-2 bg-white border border-slate-200 rounded-md text-sm ring-offset-white focus:outline-none focus:ring-2 focus:ring-slate-950 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 appearance-none cursor-pointer"
-                        >
-                          <option value="" disabled className="text-slate-500">
-                            اختر التصنيف من القائمة
-                          </option>
-                          {productCategories.map((category) => (
-                            <option
-                              key={category}
-                              value={category}
-                              className="py-2"
-                            >
-                              {category}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-slate-400">
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d="m6 9 6 6 6-6" />
-                          </svg>
-                        </div>
-                      </div>
-                    </div>
+                  <div className="space-y-2 text-right">
+                    <label htmlFor="product-category" className="text-sm font-medium">
+                      التصنيف
+                    </label>
+                    <input
+                      id="product-category"
+                      type="text"
+                      list="product-categories-list"
+                      required
+                      autoComplete="off"
+                      value={formData.itemCategory}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          itemCategory: e.target.value,
+                        })
+                      }
+                      placeholder="اكتب تصنيفاً جديداً أو اختر من القائمة"
+                      className="w-full h-10 px-3 py-2 bg-white border border-slate-200 rounded-md text-sm ring-offset-white focus:outline-none focus:ring-2 focus:ring-slate-950 focus:ring-offset-2"
+                    />
+                    <datalist id="product-categories-list">
+                      {productCategories.map((category) => (
+                        <option key={category} value={category} />
+                      ))}
+                    </datalist>
                   </div>
                   {/* supliers box */}
                   <div className="space-y-2 text-right">

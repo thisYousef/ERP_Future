@@ -61,7 +61,7 @@ export function Purchases() {
           {
             name: newProduct.name,
             price: parseFloat(newProduct.price),
-            itemCategory: newProduct.category,
+            itemCategory: newProduct.category.trim() || "عام",
             quantity: 0,
             cost: 0,
             supplier_id: selectedSupplier, // <--- هذا السطر هو حل المشكلة
@@ -366,56 +366,27 @@ export function Purchases() {
                 />
               </div>
               <div>
-                {/* <label className="block text-sm font-medium mb-1">
+                <label className="block text-sm font-medium mb-1">
                   التصنيف
                 </label>
                 <input
                   type="text"
-                  className="w-full p-2 border rounded-lg"
+                  list="purchase-categories-list"
+                  autoComplete="off"
+                  className="w-full p-2 border rounded-lg bg-white"
+                  placeholder="اكتب تصنيفاً جديداً أو اختر من القائمة"
                   value={newProduct.category}
                   onChange={(e) =>
                     setNewProduct({ ...newProduct, category: e.target.value })
                   }
-                /> */}
-                <label className="block text-sm font-medium mb-1">
-                  التصنيف
-                </label>
-                <div className="flex gap-2">
-                  {/* قائمة التصنيفات الموجودة */}
-                  <select
-                    className="flex-1 p-2 border rounded-lg bg-white"
-                    value={newProduct.category}
-                    onChange={(e) =>
-                      setNewProduct({ ...newProduct, category: e.target.value })
-                    }
-                  >
-                    <option value="عام">عام</option>
-                    {existingCategories.map((cat, index) => (
-                      <option key={index} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                    <option value="new">+ إضافة تصنيف جديد...</option>
-                  </select>
-                  {newProduct.category === "new" && (
-                    <input
-                      type="text"
-                      placeholder="اكتب التصنيف الجديد"
-                      className="flex-1 p-2 border rounded-lg animate-in fade-in"
-                      autoFocus
-                      onBlur={(e) => {
-                        if (e.target.value) {
-                          setNewProduct({
-                            ...newProduct,
-                            category: e.target.value,
-                          });
-                        } else {
-                          setNewProduct({ ...newProduct, category: "عام" });
-                        }
-                      }}
-                    />
+                />
+                <datalist id="purchase-categories-list">
+                  {Array.from(new Set(["عام", ...existingCategories])).map(
+                    (cat) => (
+                      <option key={cat} value={cat} />
+                    )
                   )}
-                </div>
+                </datalist>
               </div>
               <button
                 type="submit"
