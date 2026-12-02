@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "vite-env.d.ts",
+    "src/App.tsx",
+    "src/components/BarcodeScanner.tsx",
+    "src/components/BarcodeLabel.tsx",
+    "src/components/DatabaseSetup.tsx",
+    "src/components/SerialHistory.tsx",
+    "src/utils/erp.ts",
+    "db/**/*.ts",
+    "netlify/functions/**/*.mts",
+    "netlify/functions/lib/**/*.ts",
+    "drizzle.config.ts"
+  ]
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Search,
   Printer,
@@ -9,7 +9,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Swal from "sweetalert2";
-import { supabase } from "@/utils/supabase/info";
+import { fetchAllRows } from "@/utils/supabase/info";
+import { erp, printDocument } from "../utils/erp";
 import {
   Table,
   TableBody,
@@ -28,6 +29,9 @@ interface Sale {
     productName: string;
     quantity: number;
     price: number;
+    serialNumbers?: string[];
+    returnedSerials?: string[];
+    returnedQuantity?: number;
   }>;
   created_at: string;
 }
@@ -37,6 +41,12 @@ export function Invoices() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedInvoice, setSelectedInvoice] = useState<Sale | null>(null);
+  const [returnInvoice, setReturnInvoice] = useState<Sale | null>(null);
+  const [returnReason, setReturnReason] = useState("");
+  const [returnStatus, setReturnStatus] = useState("in_stock");
+  const [returning, setReturning] = useState(false);
+  const returnRequest = useRef<Record<string, any> | null>(null);
+  const [retryPending, setRetryPending] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
@@ -51,12 +61,7 @@ export function Invoices() {
     try {
       setLoading(true);
       // جلب الفواتير مباشرة من جدول sales وترتيبها من الأحدث للأقدم
-      const { data, error } = await supabase
-        .from("sales_")
-        .select("*")
-        .order("created_at", { ascending: false }); // ترتيب تنازلي (الأحدث أولاً)
-
-      if (error) throw error;
+      const data = await fetchAllRows<Sale>("sales_", "*", { orderColumn: "created_at", ascending: false });
 
       setInvoices(data || []);
     } catch (error: any) {
@@ -66,186 +71,47 @@ export function Invoices() {
       setLoading(false);
     }
   };
-  const handleDeleteInvoice = async (invoice: any) => {
-    const { value: deleteType } = await Swal.fire({
-      title: "حذف الفاتورة",
-      html: `
-      <div class="text-right p-2">
-        <p class="mb-4">رقم الفاتورة: <b>${invoice.invoice_number}</b></p>
-        <p class="text-sm font-bold text-slate-500 mb-4 px-1">اختر طريقة التعامل مع الأصناف:</p>        
-        <ul>
-            <li class="flex">
-              <span class="block font-bold text-slate-800">:إرجاع للمخزن (مرتجع)</span>
-              <span class="block text-xs text-slate-500 mt-1">(إن وجد) سيتم إضافة الكميات المباعة مرة أخرى للمخزون وتعديل رصيد العميل.</span>
-            </li>
-            <li class="flex">
-              <span class="block font-bold text-slate-800">:حذف السجل فقط</span>
-              <span class="block text-xs text-slate-500 mt-1">سيتم حذف الفاتورة من التقارير فقط دون المساس بالكميات الحالية في المخزن.</span>
-            </li>
-        </ul>
-      </div>
-    `,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "تأكيد الحذف",
-      cancelButtonText: "إلغاء",
-      input: "radio",
-      inputOptions: {
-        return_stock: "إرجاع للمخزن (مرتجع)",
-        keep_stock: "حذف السجل فقط",
-      },
-      inputValidator: (value) => {
-        if (!value) return "يجب اختيار أحد الخيارات!";
-      },
-    });
+  const handleDeleteInvoice = async (invoice: Sale) => {
+    if (returning || retryPending) return;
+    returnRequest.current = null;
+    setReturnInvoice(invoice); setReturnReason(""); setReturnStatus("in_stock");
+  };
 
-    if (deleteType) {
-      try {
-        Swal.fire({
-          title: "جاري الحذف...",
-          didOpen: () => Swal.showLoading(),
-        });
-
-        // 1. إذا اختار المستخدم إرجاع المنتجات للمخزن
-        if (deleteType === "return_stock") {
-          for (const item of invoice.items) {
-            // جلب الكمية الحالية للمنتج
-            const { data: prod } = await supabase
-              .from("products_")
-              .select("quantity")
-              .eq("id", item.productId)
-              .single();
-
-            // إعادة الكمية المباعة للمخزون
-            await supabase
-              .from("products_")
-              .update({ quantity: (prod?.quantity || 0) + item.quantity })
-              .eq("id", item.productId);
-          }
-        }
-
-        // 2. إذا كانت الفاتورة مرتبطة بعميل (مديونية)، يجب خصم المبلغ من رصيده
-        if (invoice.customer_id) {
-          const { data: customer } = await supabase
-            .from("customers_")
-            .select("balance")
-            .eq("id", invoice.customer_id)
-            .single();
-
-          await supabase
-            .from("customers_")
-            .update({ balance: (customer?.balance || 0) - invoice.total })
-            .eq("id", invoice.customer_id);
-
-          // حذف سجل الدفعة المرتبطة من جدول customer_payments
-          await supabase
-            .from("customer_payments")
-            .delete()
-            .eq("invoice_id", invoice.id);
-        }
-
-        // 3. حذف الفاتورة نهائياً
-        const { error } = await supabase
-          .from("sales_")
-          .delete()
-          .eq("id", invoice.id);
-
-        if (error) throw error;
-
-        Swal.fire(
-          "تم!",
-          "تم حذف الفاتورة وتحديث البيانات بناءً على اختيارك",
-          "success"
-        );
-        fetchInvoices(); // دالة تحديث قائمة الفواتير
-      } catch (error: any) {
-        Swal.fire("خطأ", error.message, "error");
-      }
+  const confirmReturn = async () => {
+    if (!returnInvoice || returning) return;
+    setReturning(true);
+    try {
+      returnRequest.current ??= { action: "return", requestId: crypto.randomUUID(), invoiceId: returnInvoice.id, all: true, reason: returnReason, status: returnStatus };
+      await erp(returnRequest.current);
+      returnRequest.current = null; setRetryPending(false);
+      setReturnInvoice(null); setSelectedInvoice(null);
+      await fetchInvoices();
+      Swal.fire("تم", "تم تسجيل المرتجع وتحديث المخزون والأرصدة مع الاحتفاظ بتاريخ الفاتورة", "success");
+    } catch (error: any) {
+      if (error.status >= 400 && error.status < 500) { returnRequest.current = null; setRetryPending(false); }
+      else setRetryPending(true);
+      Swal.fire("خطأ", error.message, "error");
     }
+    finally { setReturning(false); }
   };
 
   const printInvoice = (invoice: Sale) => {
-    const printWindow = window.open("", "_blank");
-    if (!printWindow) return;
-
-    const html = `
-    <!DOCTYPE html>
-    <html dir="rtl">
-    <head>
-      <meta charset="UTF-8">
-      <title>فاتورة ${invoice.invoice_number}</title>
-      <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 30px; }
-        .header { text-align: center; margin-bottom: 30px; border-bottom: 2px solid #333; padding-bottom: 10px; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-        th, td { border: 1px solid #ddd; padding: 12px; text-align: right; }
-        th { background-color: #f8f9fa; }
-        .summary-table { width: 40%; margin-right: auto; margin-left: 0; }
-        .summary-table td { border: none; padding: 5px 12px; }
-        .total-row { font-weight: bold; font-size: 1.2rem; color: #059669; border-top: 2px solid #333 !important; }
-        .discount-row { color: #dc2626; font-weight: bold; }
-        @media print { .no-print { display: none; } }
-      </style>
-    </head>
-    <body>
-      <div class="header">
-        <h1>فاتورة مبيعات</h1>
-        <p>رقم الفاتورة: ${invoice.invoice_number}</p>
-        <p>التاريخ: ${new Date().toLocaleDateString("ar-EG", { calendar: "gregory" })}</p>
-      </div>
-
-      <div style="margin-bottom: 20px;">
-        <p><strong>العميل:</strong> ${invoice.customer_name || "عميل نقدي"}</p>
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>المنتج</th>
-            <th>الكمية</th>
-            <th>السعر</th>
-            <th>الإجمالي</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${invoice.items
-            .map(
-              (item: any) => `
-            <tr>
-              <td>${item.productName}</td>
-              <td>${item.quantity}</td>
-              <td>${item.price.toLocaleString()} ج.م</td>
-              <td>${(item.price * item.quantity).toLocaleString()} ج.م</td>
-            </tr>
-          `
-            )
-            .join("")}
-        </tbody>
-      </table>
-
-      <table class="summary-table">
-        
-        <tr class="total-row">
-          <td>الإجمالي النهائي:</td>
-          <td>${invoice.total.toLocaleString()} جنيه</td>
-        </tr>
-      </table>
-
-      <div style="margin-top: 50px; text-align: center;" class="no-print">
-        <button onclick="window.print()" style="padding: 10px 20px; cursor: pointer;">طباعة الآن</button>
-      </div>
-
-      <script>
-        window.onload = function() { 
-          // window.print(); // فعل هذا السطر إذا أردت فتح نافذة الطباعة تلقائياً
-        }
-      </script>
-    </body>
-    </html>
-  `;
-
-    printWindow.document.write(html);
-    printWindow.document.close();
+    const content = document.createElement("div");
+    const heading = document.createElement("h1"); heading.textContent = "فاتورة مبيعات"; content.append(heading);
+    for (const value of [invoice.invoice_number, invoice.customer_name || "عميل نقدي", new Date(invoice.created_at).toLocaleString("ar-EG")]) {
+      const paragraph = document.createElement("p"); paragraph.textContent = value; content.append(paragraph);
+    }
+    const table = document.createElement("table");
+    const header = table.insertRow();
+    for (const label of ["المنتج", "السيريالات", "الكمية المتبقية", "السعر", "الإجمالي"]) { const cell = document.createElement("th"); cell.textContent = label; header.append(cell); }
+    for (const item of invoice.items) {
+      const row = table.insertRow();
+      const remaining = item.quantity - (item.returnedQuantity || 0);
+      for (const value of [item.productName, (item.serialNumbers || []).filter((number) => !(item.returnedSerials || []).includes(number)).join(" / "), String(remaining), String(item.price), String(item.price * remaining)]) row.insertCell().textContent = value;
+    }
+    content.append(table);
+    const total = document.createElement("p"); total.textContent = "الإجمالي بعد الخصم والمرتجعات: " + invoice.total + " ج.م"; content.append(total);
+    try { printDocument(invoice.invoice_number, content); } catch (error: any) { Swal.fire("خطأ", error.message, "error"); }
   };
 
   const filteredInvoices = invoices.filter(
@@ -275,6 +141,14 @@ export function Invoices() {
 
   return (
     <div className="space-y-6 p-6 bg-[#fafafa] min-h-screen rtl text-right">
+      {returnInvoice && <div className="fixed inset-0 bg-slate-900/50 z-[60] grid place-items-center p-4"><section role="dialog" aria-modal="true" aria-label="مرتجع الفاتورة" className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4" dir="rtl">
+        <h2 className="text-lg font-bold">تسجيل مرتجع كامل للفاتورة</h2><p dir="ltr" className="font-mono text-xs break-all">{returnInvoice.invoice_number}</p>
+        <p className="text-sm text-slate-600">تُحفظ الفاتورة في الأرشيف وتُعدّل الأرصدة والتقارير. لمرتجع قطعة واحدة استخدم شاشة السيريالات والضمان.</p>
+        {retryPending && <p className="text-sm text-amber-800">لم يصل التأكيد. أعد نفس الطلب دون تغيير البيانات.</p>}
+        <label className="block space-y-2"><span>سبب المرتجع (إلزامي)</span><textarea disabled={returning || retryPending} value={returnReason} onChange={(event) => setReturnReason(event.target.value)} rows={3} maxLength={1000} className="w-full border rounded-lg p-3" /></label>
+        <label className="block space-y-2"><span>حالة الأصناف</span><select disabled={returning || retryPending} value={returnStatus} onChange={(event) => setReturnStatus(event.target.value)} className="w-full border rounded-lg p-3"><option value="in_stock">في المخزون — قابلة للبيع</option><option value="returned">مرتجع قيد الفحص — دون زيادة المخزون المتاح</option></select></label>
+        <div className="flex gap-3"><button disabled={returning || !returnReason.trim()} onClick={confirmReturn} className="bg-blue-600 text-white rounded-lg px-4 py-2 disabled:opacity-50">{returning ? "جاري تسجيل المرتجع..." : retryPending ? "إعادة تأكيد المرتجع" : "تأكيد المرتجع"}</button><button disabled={returning || retryPending} onClick={() => setReturnInvoice(null)} className="border rounded-lg px-4 py-2">إلغاء</button></div>
+      </section></div>}
       {/* Header */}
       <div className="flex flex-col gap-1">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-3">
@@ -350,7 +224,7 @@ export function Invoices() {
                     <TableCell>
                       <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
                         {invoice.items.reduce(
-                          (total, item) => total + item.quantity,
+                          (total, item) => total + item.quantity - (item.returnedQuantity || 0),
                           0
                         )}{" "}
                         قطع
@@ -359,7 +233,7 @@ export function Invoices() {
                     <TableCell>
                       {(
                         invoice.items.reduce(
-                          (total, item) => total + item.price * item.quantity,
+                          (total, item) => total + item.price * (item.quantity - (item.returnedQuantity || 0)),
                           0
                         ) || 0
                       ).toLocaleString("ar-EG")}{" "}
@@ -382,7 +256,7 @@ export function Invoices() {
                         <button
                           onClick={() => handleDeleteInvoice(invoice)}
                           className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                          title="حذف الفاتورة"
+                          title="تسجيل مرتجع للفاتورة"
                         >
                           <Trash2 size={18} />
                         </button>
@@ -532,9 +406,9 @@ export function Invoices() {
                     <TableBody>
                       {selectedInvoice.items.map((item, index) => (
                         <TableRow key={index} className="hover:bg-slate-50/50">
-                          <TableCell>{item.productName}</TableCell>
+                          <TableCell>{item.productName}<p dir="ltr" className="font-mono text-xs text-slate-500">{item.serialNumbers?.join(" / ")}</p>{!!item.returnedQuantity && <p className="text-xs text-amber-700">مرتجع: {item.returnedQuantity}</p>}</TableCell>
                           <TableCell className="px-4 py-3 text-center font-mono text-slate-600">
-                            {(item.quantity || 0).toLocaleString("ar-EG")}
+                            {(item.quantity - (item.returnedQuantity || 0)).toLocaleString("ar-EG")}
                           </TableCell>
                           <TableCell className="px-4 py-3 text-center text-slate-600">
                             {(item.price || 0).toLocaleString("ar-EG")}
@@ -542,7 +416,7 @@ export function Invoices() {
                           <TableCell className="px-4 py-3 text-left font-bold text-slate-900">
                             {(
                               (Number(item.price) || 0) *
-                              (Number(item.quantity) || 0)
+                              (item.quantity - (item.returnedQuantity || 0))
                             ).toLocaleString("ar-EG")}{" "}
                             ج.م ج.م
                           </TableCell>

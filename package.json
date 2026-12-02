@@ -9,10 +9,13 @@
   "main": "index.js",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "typecheck:inventory": "tsc --noEmit --project tsconfig.inventory.json"
   },
   "dependencies": {
     "@jsr/supabase__supabase-js": "^2.49.8",
+    "@netlify/database": "^2.0.1",
+    "@netlify/functions": "^6.0.2",
     "@radix-ui/react-accordion": "^1.2.3",
     "@radix-ui/react-alert-dialog": "^1.1.6",
     "@radix-ui/react-aspect-ratio": "^1.1.2",
@@ -44,9 +47,12 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "*",
     "cmdk": "^1.1.1",
+    "drizzle-orm": "1.0.0-beta.22",
     "embla-carousel-react": "^8.6.0",
     "hono": "*",
+    "html5-qrcode": "^2.3.8",
     "input-otp": "^1.4.2",
+    "jsbarcode": "^3.12.3",
     "lucide-react": "^0.487.0",
     "next-themes": "^0.4.6",
     "react": "^18.3.1",
@@ -63,13 +69,16 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@types/jsbarcode": "^3.11.4",
     "@types/node": "^20.10.0",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react-swc": "^3.10.2",
     "autoprefixer": "^10.4.23",
+    "drizzle-kit": "1.0.0-beta.22",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.18",
+    "typescript": "^5.9.3",
     "vite": "6.3.5"
   }
 }

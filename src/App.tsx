@@ -4,6 +4,8 @@ import { Sidebar } from "./components/Sidebar";
 import { Dashboard } from "./components/Dashboard";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import Login from "./Login";
+import { DatabaseSetup } from "./components/DatabaseSetup";
+import { SerialHistory } from "./components/SerialHistory";
 
 const Products = lazy(() =>
   import("./components/Products").then((module) => ({
@@ -62,6 +64,7 @@ export default function App() {
         path="/*"
         element={
           <ProtectedRoute>
+            <DatabaseSetup>
             <div className="min-h-screen flex">
               {/* السيناريو هنا: الـ Sidebar لن يظهر إلا إذا تخطى المستخدم حماية الـ Auth */}
               <Sidebar />
@@ -77,6 +80,7 @@ export default function App() {
                     <Route path="/products" element={<Products />} />
                     <Route path="/sales" element={<Sales />} />
                     <Route path="/invoices" element={<Invoices />} />
+                    <Route path="/serial-history" element={<SerialHistory />} />
                     <Route path="/customers" element={<Customers />} />
                     <Route path="/suppliers" element={<Suppliers />} />
                     <Route path="/expenses" element={<Expenses />} />
@@ -93,6 +97,7 @@ export default function App() {
                 </div>
               </main>
             </div>
+            </DatabaseSetup>
           </ProtectedRoute>
         }
       />

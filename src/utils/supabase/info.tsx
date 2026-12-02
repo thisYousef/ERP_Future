@@ -1,9 +1,14 @@
 import { createClient } from "@supabase/supabase-js";
+import { ErpQuery } from "../erp";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+export const legacySupabase = createClient(supabaseUrl, supabaseKey);
+export const supabase = {
+  auth: legacySupabase.auth,
+  from: (table: string) => new ErpQuery(table),
+};
 
 const PAGE_SIZE = 1000;
 

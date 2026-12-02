@@ -1,12 +1,18 @@
-import { useEffect, useState } from "react";
-import { supabase } from "../utils/supabase/info";
+import { useEffect, useRef, useState } from "react";
+import { supabase, fetchAllRows } from "../utils/supabase/info";
 import { ShoppingCart, Trash2, Save, PackagePlus, X } from "lucide-react";
 import Swal from "sweetalert2";
+import { BarcodeScanner } from "./BarcodeScanner";
+import { erp, kindLabels, parseSerials } from "../utils/erp";
 
 export function Purchases() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [purchaseItems, setPurchaseItems] = useState<any[]>([]);
+  const [serialInput, setSerialInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [retryPending, setRetryPending] = useState(false);
+  const pendingPurchase = useRef<Record<string, any> | null>(null);
 
   // حالات الفاتورة
   const [selectedSupplier, setSelectedSupplier] = useState("");
@@ -21,6 +27,8 @@ export function Purchases() {
     name: "",
     price: "",
     category: "عام",
+    kind: "standard",
+    barcode: "",
   });
   const existingCategories = Array.from(
     new Set(products.map((p) => p.itemCategory).filter(Boolean))
@@ -31,13 +39,10 @@ export function Purchases() {
   }, []);
 
   const loadData = async () => {
-    const { data: sups } = await supabase.from("suppliers_").select("*");
-    const { data: prods } = await supabase
-      .from("products_")
-      .select("*")
-      .order("name");
-    setSuppliers(sups || []);
-    setProducts(prods || []);
+    try {
+      const [sups, prods] = await Promise.all([fetchAllRows("suppliers_", "*"), fetchAllRows("products_", "*", { orderColumn: "name" })]);
+      setSuppliers(sups); setProducts(prods);
+    } catch (error: any) { Swal.fire("خطأ", error.message, "error"); }
   };
 
   // دالة إضافة منتج جديد لقاعدة البيانات أثناء الفاتورة
@@ -65,6 +70,8 @@ export function Purchases() {
             quantity: 0,
             cost: 0,
             supplier_id: selectedSupplier, // <--- هذا السطر هو حل المشكلة
+            kind: newProduct.kind,
+            barcode: newProduct.barcode,
           },
         ])
         .select()
@@ -75,7 +82,7 @@ export function Purchases() {
       setProducts([...products, data]);
       setSelectedProduct(data.id); // اختياره تلقائياً بعد الإضافة
       setShowProductModal(false);
-      setNewProduct({ name: "", price: "", category: "عام" });
+      setNewProduct({ name: "", price: "", category: "عام", kind: "standard", barcode: "" });
       Swal.fire("تم", "تم تعريف المنتج الجديد بنجاح", "success");
     } catch (err: any) {
       Swal.fire("خطأ", err.message, "error");
@@ -83,8 +90,11 @@ export function Purchases() {
   };
 
   const addItem = () => {
+    if (saving || retryPending) return;
     const product = products.find((p) => p.id === selectedProduct);
-    if (!product || qty <= 0) return;
+    if (!product || !Number.isInteger(qty) || qty <= 0) return;
+    const numbers = product.kind === "standard" ? [] : parseSerials(serialInput);
+    if (product.kind !== "standard" && numbers.length !== qty) { Swal.fire("تنبيه", "أدخل سيريالاً لكل قطعة", "warning"); return; }
 
     setPurchaseItems([
       ...purchaseItems,
@@ -93,57 +103,24 @@ export function Purchases() {
         name: product.name,
         quantity: qty,
         cost: costPrice,
+        serialNumbers: numbers,
       },
     ]);
 
     setSelectedProduct("");
     setQty(1);
     setCostPrice(0);
+    setSerialInput("");
   };
 
   const handleSavePurchase = async () => {
-    if (!selectedSupplier || purchaseItems.length === 0) return;
+    if (saving || !selectedSupplier || purchaseItems.length === 0) return;
+    setSaving(true);
 
     try {
-      const totalInvoice = purchaseItems.reduce(
-        (sum, item) => sum + item.cost * item.quantity,
-        0
-      );
-
-      // 1. تسجيل الفاتورة مع تحديد نوع الدفع
-      const { error: purError } = await supabase.from("purchases_").insert([
-        {
-          supplier_id: selectedSupplier,
-          total: totalInvoice,
-          items: purchaseItems,
-          payment_type: paymentType, // حفظ نوع الدفع
-        },
-      ]);
-      if (purError) throw purError;
-
-      // 2. تحديث المخزون (هذا يتم في الحالتين)
-      for (const item of purchaseItems) {
-        const currentProd = products.find((p) => p.id === item.id);
-        await supabase
-          .from("products_")
-          .update({
-            quantity: (currentProd?.quantity || 0) + item.quantity,
-            cost: item.cost,
-          })
-          .eq("id", item.id);
-      }
-
-      // 3. تحديث مديونية المورد (فقط إذا كانت الفاتورة دين/آجل)
-      if (paymentType === "credit") {
-        const supplier = suppliers.find((s) => s.id === selectedSupplier);
-        await supabase
-          .from("suppliers_")
-          .update({
-            balance: (supplier?.balance || 0) + totalInvoice,
-          })
-          .eq("id", selectedSupplier);
-      }
-      // ملاحظة: إذا كان الدفع نقدي، لا نلمس رصيد المورد
+      pendingPurchase.current ??= { action: "purchase", requestId: crypto.randomUUID(), supplierId: selectedSupplier, paymentType, items: purchaseItems };
+      await erp(pendingPurchase.current);
+      pendingPurchase.current = null; setRetryPending(false);
 
       Swal.fire(
         "تم!",
@@ -155,12 +132,16 @@ export function Purchases() {
       setPurchaseItems([]);
       loadData();
     } catch (error: any) {
+      if (error.status >= 400 && error.status < 500) { pendingPurchase.current = null; setRetryPending(false); }
+      else setRetryPending(true);
       Swal.fire("خطأ", error.message, "error");
-    }
+    } finally { setSaving(false); }
   };
 
   return (
     <div className="p-6 space-y-6 rtl text-right bg-gray-50 min-h-screen">
+      {retryPending && <div role="alert" className="bg-amber-50 text-amber-900 p-4 rounded-lg space-y-3"><p>لم يصل تأكيد الحفظ. أعد تأكيد نفس الفاتورة دون تكرارها.</p><button disabled={saving} onClick={handleSavePurchase} className="bg-blue-600 text-white px-4 py-2 rounded-lg">{saving ? "جاري التأكيد..." : "إعادة تأكيد الحفظ"}</button></div>}
+      <fieldset disabled={saving || retryPending} className="border-0 p-0 m-0 min-w-0 space-y-6">
       <h1 className="text-2xl font-bold flex items-center gap-2 text-blue-700">
         <ShoppingCart /> توريد بضاعة (مشتريات)
       </h1>
@@ -197,7 +178,7 @@ export function Purchases() {
             <select
               className="w-full p-2 border rounded-lg"
               value={selectedProduct}
-              onChange={(e) => setSelectedProduct(e.target.value)}
+              onChange={(e) => { setSelectedProduct(e.target.value); setSerialInput(""); }}
             >
               <option value="">-- اختر منتج موجود --</option>
               {products.map((p) => (
@@ -206,6 +187,12 @@ export function Purchases() {
                 </option>
               ))}
             </select>
+
+            {products.find((product) => product.id === selectedProduct)?.kind !== "standard" && selectedProduct && <div className="space-y-2">
+              <BarcodeScanner onScan={(code) => setSerialInput((previous) => `${previous}${previous ? "\n" : ""}${code}`)} placeholder="سيريال الجهاز المورّد" />
+              <label htmlFor="purchase-serials" className="text-sm">سيريال لكل قطعة — كل سيريال في سطر</label>
+              <textarea id="purchase-serials" value={serialInput} onChange={(event) => setSerialInput(event.target.value)} dir="ltr" className="w-full border rounded-lg p-3 font-mono" rows={3} />
+            </div>}
 
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
@@ -258,7 +245,7 @@ export function Purchases() {
               <tbody>
                 {purchaseItems.map((item, idx) => (
                   <tr key={idx} className="border-b text-sm">
-                    <td className="p-3 font-bold">{item.name}</td>
+                    <td className="p-3 font-bold">{item.name}<p dir="ltr" className="font-mono text-xs text-slate-500">{item.serialNumbers?.join(" / ")}</p></td>
                     <td className="p-3">{item.quantity}</td>
                     <td className="p-3">{item.cost.toLocaleString()}</td>
                     <td className="p-3 font-bold text-blue-600">
@@ -317,7 +304,7 @@ export function Purchases() {
               onClick={handleSavePurchase}
               className="bg-blue-600 text-white px-8 py-2 rounded-lg font-bold flex items-center gap-2"
             >
-              <Save size={18} /> حفظ وتوريد
+              <Save size={18} /> {saving ? "جاري الحفظ..." : "حفظ وتوريد"}
             </button>
           </div>
         </div>
@@ -337,6 +324,8 @@ export function Purchases() {
               />
             </div>
             <form onSubmit={handleAddNewProduct} className="p-6 space-y-4">
+              <label className="block space-y-2"><span>نوع المنتج</span><select value={newProduct.kind} onChange={(event) => setNewProduct({ ...newProduct, kind: event.target.value })} className="w-full border rounded-lg p-2">{Object.entries(kindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              <label className="block space-y-2"><span>باركود الشركة (اختياري)</span><input value={newProduct.barcode} onChange={(event) => setNewProduct({ ...newProduct, barcode: event.target.value })} dir="ltr" className="w-full border rounded-lg p-2" placeholder="يُنشأ Code128 داخلي تلقائياً" /></label>
               <div>
                 <label className="block text-sm font-medium mb-1">
                   اسم المنتج
@@ -398,6 +387,7 @@ export function Purchases() {
           </div>
         </div>
       )}
+      </fieldset>
     </div>
   );
 }

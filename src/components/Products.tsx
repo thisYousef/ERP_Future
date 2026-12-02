@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Search, Edit2, Trash2 } from "lucide-react";
-import { supabase } from "../utils/supabase/info";
+import { supabase, fetchAllRows } from "../utils/supabase/info";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Card, CardHeader, CardContent } from "./ui/card";
@@ -14,6 +14,9 @@ import {
   TableCell,
 } from "./ui/table";
 import Swal from "sweetalert2";
+import { BarcodeScanner } from "./BarcodeScanner";
+import { BarcodeLabel } from "./BarcodeLabel";
+import { erp, kindLabels, parseSerials, statusLabels } from "../utils/erp";
 
 interface Product {
   id: string;
@@ -22,6 +25,8 @@ interface Product {
   quantity: number;
   cost: number;
   itemCategory: string;
+  barcode: string;
+  kind: string;
 }
 interface Supplier {
   id: string;
@@ -34,6 +39,10 @@ export function Products() {
   const [loading, setLoading] = useState(true);
   const [stockFilter, setStockFilter] = useState("all");
   const [showForm, setShowForm] = useState(false);
+  const [serialInput, setSerialInput] = useState("");
+  const [serialProduct, setSerialProduct] = useState<Product | null>(null);
+  const [serialRows, setSerialRows] = useState<any[]>([]);
+  const [labelProduct, setLabelProduct] = useState<Product | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [formData, setFormData] = useState({
@@ -43,6 +52,8 @@ export function Products() {
     quantity: "",
     cost: "",
     supplierId: "",
+    barcode: "",
+    kind: "standard",
   });
   const [currentPage, setCurrentPage] = useState(1);
   const [filterCategory, setFilterCategory] = useState("");
@@ -68,16 +79,7 @@ export function Products() {
     try {
       setLoading(true);
       // جلب المنتجات مع بيانات المورد المرتبط بكل منتج
-      const { data, error } = await supabase
-        .from("products_")
-        .select(
-          `
-        *,
-        suppliers_ (name) 
-      `
-        ) // ملاحظة: استخدم اسم الجدول كما هو في Supabase (ربما suppliers_ كما في الصورة السابقة)
-        .order("name", { ascending: true });
-      if (error) throw error;
+      const data = await fetchAllRows<Product>("products_", "*, suppliers_(name)", { orderColumn: "name" });
       setProducts(data || []);
     } catch (error) {
       console.error("Error fetching products:", error);
@@ -114,6 +116,9 @@ export function Products() {
       quantity: parseInt(formData.quantity),
       cost: formData.cost ? parseFloat(formData.cost) : 0,
       supplier_id: formData.supplierId, // تأكد أن الاسم هنا يطابق ما أنشأته في السوبربيز
+      barcode: formData.barcode,
+      kind: formData.kind,
+      serialNumbers: parseSerials(serialInput),
     };
 
     try {
@@ -211,6 +216,7 @@ export function Products() {
   };
 
   const handleEdit = (product: any) => {
+    setSerialInput("");
     setEditingProduct(product);
 
     setFormData({
@@ -221,6 +227,8 @@ export function Products() {
       cost: product.cost?.toString() || "",
       // التأكد من جلب معرف المورد بالاسم الصحيح من قاعدة البيانات
       supplierId: product.supplier_id || "",
+      barcode: product.barcode || "",
+      kind: product.kind || "standard",
     });
 
     setShowForm(true);
@@ -234,8 +242,11 @@ export function Products() {
       quantity: "",
       cost: "",
       supplierId: "",
+      barcode: "",
+      kind: "standard",
     });
     setEditingProduct(null);
+    setSerialInput("");
     setShowForm(false);
   };
   const finalFilteredProducts = useMemo(() => {
@@ -243,7 +254,7 @@ export function Products() {
 
     return products.filter((p) => {
       // 1. فلتر البحث
-      const matchesSearch = p.name.toLowerCase().includes(lowSearch);
+      const matchesSearch = p.name.toLowerCase().includes(lowSearch) || p.barcode?.toLowerCase().includes(lowSearch);
 
       // 2. فلتر التصنيف (Category)
       const matchesCategory =
@@ -284,8 +295,35 @@ export function Products() {
     setCurrentPage(1);
   }, [searchTerm, formData.itemCategory]);
 
+  const showSerials = async (product: Product) => {
+    try {
+      const rows = await erp({ action: "serials", productId: product.id });
+      setSerialRows(rows); setSerialProduct(product); setSerialInput("");
+    } catch (error: any) { Swal.fire("خطأ", error.message, "error"); }
+  };
+
+  const registerSerials = async () => {
+    if (!serialProduct || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await erp({ action: "register", productId: serialProduct.id, serialNumbers: parseSerials(serialInput) });
+      await showSerials(serialProduct);
+    } catch (error: any) { Swal.fire("خطأ", error.message, "error"); }
+    finally { setIsSubmitting(false); }
+  };
+
   return (
     <div className="space-y-6 animate-fade-in">
+      {labelProduct && <div className="fixed inset-0 bg-slate-900/50 z-50 grid place-items-center p-4"><section role="dialog" aria-modal="true" aria-label="ملصق الباركود" className="bg-white rounded-xl p-6 max-w-md w-full space-y-4"><BarcodeLabel value={labelProduct.barcode} name={labelProduct.name} /><button onClick={() => setLabelProduct(null)} className="border rounded-lg px-4 py-2">إغلاق</button></section></div>}
+      {serialProduct && <div className="fixed inset-0 bg-slate-900/50 z-50 grid place-items-center p-4"><section role="dialog" aria-modal="true" aria-label="سيريالات المنتج" className="bg-white rounded-xl p-6 max-w-xl w-full max-h-[90vh] overflow-y-auto space-y-4" dir="rtl">
+        <div className="flex justify-between gap-3"><h2 className="font-bold">سيريالات {serialProduct.name}</h2><button disabled={isSubmitting} onClick={() => setSerialProduct(null)}>إغلاق</button></div>
+        <p className="text-sm text-slate-600">المخزون: {serialProduct.quantity} — سيريالات متاحة: {serialRows.filter((row) => row.status === "in_stock").length}</p>
+        <p className="text-sm text-amber-800">هذا التسجيل يربط السيريالات بالمخزون الموجود دون زيادة الكمية. أضف الأجهزة الجديدة من المشتريات.</p>
+        <BarcodeScanner onScan={(code) => setSerialInput((previous) => `${previous}${previous ? "\n" : ""}${code}`)} placeholder="سيريال قطعة موجودة في المخزن" />
+        <label htmlFor="register-serials" className="block text-sm">سيريال لكل سطر</label><textarea id="register-serials" value={serialInput} onChange={(event) => setSerialInput(event.target.value)} dir="ltr" rows={4} className="border rounded-lg p-3 w-full font-mono" />
+        <button onClick={registerSerials} disabled={isSubmitting || !serialInput.trim()} className="bg-blue-600 text-white px-4 py-2 rounded-lg disabled:opacity-50">{isSubmitting ? "جاري الحفظ..." : "تسجيل السيريالات"}</button>
+        <div className="divide-y">{serialRows.map((row) => <div key={row.id} className="flex justify-between gap-3 py-2 text-sm"><span dir="ltr" className="font-mono">{row.serialNumber}</span><span>{statusLabels[row.status]}</span></div>)}</div>
+      </section></div>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white rounded-2xl p-6 shadow-lg border border-slate-100">
         <div>
@@ -296,7 +334,7 @@ export function Products() {
             إضافة وتعديل وإدارة المخزون والمنتجات
           </p>
         </div>
-        <Button onClick={() => setShowForm(true)} size="md">
+        <Button onClick={() => { resetForm(); setShowForm(true); }} size="md">
           <Plus className="w-4 h-4" />
           إضافة منتج جديد
         </Button>
@@ -324,6 +362,20 @@ export function Products() {
                   onSubmit={handleSubmit}
                   className="grid grid-cols-1 md:grid-cols-2 gap-4"
                 >
+                  <div className="md:col-span-2 space-y-3">
+                    <BarcodeScanner onScan={(code) => setFormData((previous) => ({ ...previous, barcode: code }))} placeholder="باركود الشركة المصنعة (اختياري)" />
+                    <Input label="الباركود" value={formData.barcode} onChange={(event) => setFormData({ ...formData, barcode: event.target.value })} placeholder="يُنشأ باركود داخلي تلقائياً إذا تركته فارغاً" />
+                    <label className="text-sm font-medium" htmlFor="product-kind">نوع الجهاز وتتبع السيريال</label>
+                    <select id="product-kind" value={formData.kind} onChange={(event) => setFormData({ ...formData, kind: event.target.value })} className="w-full rounded-lg border p-3">
+                      {Object.entries(kindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                    {!editingProduct && formData.kind !== "standard" && <div className="space-y-2">
+                      <label htmlFor="initial-serials">سيريالات المخزون الأولي — سيريال لكل قطعة</label>
+                      <BarcodeScanner onScan={(code) => setSerialInput((previous) => `${previous}${previous ? "\n" : ""}${code}`)} placeholder="امسح سيريال الجهاز" />
+                      <textarea id="initial-serials" value={serialInput} onChange={(event) => setSerialInput(event.target.value)} className="w-full rounded-lg border p-3 font-mono" dir="ltr" rows={3} placeholder="سيريال في كل سطر" />
+                    </div>}
+                    {editingProduct && formData.kind !== "standard" && <p className="text-sm text-amber-700">سجل سيريالات المخزون المستورد من زر «السيريالات». تُضاف القطع الجديدة من المشتريات.</p>}
+                  </div>
                   <Input
                     label="اسم المنتج"
                     type="text"
@@ -404,7 +456,8 @@ export function Products() {
                   <Input
                     label="السعر (جنيه)"
                     type="number"
-                    step="1"
+                    step="0.01"
+                    min="0"
                     required
                     value={formData.price}
                     onChange={(e) =>
@@ -415,8 +468,9 @@ export function Products() {
                   <Input
                     label="الكمية"
                     type="number"
-                    max="200"
+                    max="1000000"
                     min="0"
+                    disabled={!!editingProduct && editingProduct.kind !== "standard"}
                     required
                     value={formData.quantity}
                     onChange={(e) =>
@@ -427,7 +481,8 @@ export function Products() {
                   <Input
                     label="التكلفة (جنيه)"
                     type="number"
-                    step="1"
+                    step="0.01"
+                    min="0"
                     required
                     value={formData.cost}
                     onChange={(e) =>
@@ -545,6 +600,8 @@ export function Products() {
                       >
                         <TableCell className="font-semibold">
                           {product.name}
+                          <span className="block text-xs text-slate-500 mt-1">{kindLabels[product.kind]}</span>
+                          <span dir="ltr" className="block text-xs font-mono text-slate-500 mt-1">{product.barcode}</span>
                         </TableCell>
                         <TableCell>
                           <Badge>{product.itemCategory}</Badge>
@@ -572,6 +629,8 @@ export function Products() {
                         </TableCell>
                         <TableCell>
                           <div className="flex gap-2">
+                            <button onClick={() => setLabelProduct(product)} className="px-2 text-blue-700 text-xs">الباركود</button>
+                            {product.kind !== "standard" && <button onClick={() => showSerials(product)} className="px-2 text-blue-700 text-xs">السيريالات</button>}
                             <button
                               onClick={() => handleEdit(product)}
                               className="p-2 text-cyan-600 hover:bg-cyan-50 rounded-lg active:scale-90"
