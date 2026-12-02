@@ -62,12 +62,25 @@ function queryWhere(body: any, tableName: string): SQL[] {
       if (column === "name") expression = sql`${products.name}`;
       if (column === "barcode") expression = sql`${products.barcode}`;
     }
-    const value = typeof filter.value === "number" ? filter.value : String(filter.value);
-    if (typeof value === "number" && !(tableName === "products_" && column === "quantity")) expression = sql`(${expression})::numeric`;
-    const operations = { eq, neq: ne, gt, gte, lt, lte };
-    const operation = operations[filter.op as keyof typeof operations];
+    if (filter.value === null || filter.value === undefined || typeof filter.value === "object") throw new ApiError(400, "قيمة بحث غير صالحة");
+    const op = String(filter.op);
+    const isIntegerColumn = tableName === "products_" && column === "quantity";
+    if (op === "eq" || op === "neq") {
+      // Compare as text so legacy numeric ids and new UUID ids can be mixed without cast errors.
+      const left = sql`(${expression})::text`;
+      const right = String(filter.value);
+      conditions.push(op === "eq" ? sql`${left} = ${right}` : sql`${left} IS DISTINCT FROM ${right}`);
+      continue;
+    }
+    const operations = { gt, gte, lt, lte };
+    const operation = operations[op as keyof typeof operations];
     if (!operation) throw new ApiError(400, "شرط بحث غير صالح");
-    conditions.push(operation(expression, value));
+    if (typeof filter.value === "number") {
+      if (!Number.isFinite(filter.value)) throw new ApiError(400, "قيمة بحث غير صالحة");
+      // Only cast values that look numeric; anything else is treated as NULL instead of failing the whole query.
+      if (!isIntegerColumn) expression = sql`(CASE WHEN (${expression}) ~ '^ *-?[0-9]+([.][0-9]+)? *$' THEN (${expression})::numeric END)`;
+      conditions.push(operation(expression, filter.value));
+    } else conditions.push(operation(sql`(${expression})::text`, String(filter.value)));
   }
   return conditions;
 }
@@ -166,6 +179,20 @@ async function query(body: any, actorId: string) {
   return result;
 }
 
+function legacyCents(value: unknown) {
+  const result = Math.round(Number(value || 0) * 100);
+  return Number.isFinite(result) ? Math.min(Math.max(result, 0), 2000000000) : 0;
+}
+
+function legacyInteger(value: unknown) {
+  const result = Math.floor(Number(value || 0));
+  return Number.isFinite(result) ? Math.min(Math.max(result, 0), 1000000) : 0;
+}
+
+function safeJson(value: string) {
+  try { return JSON.parse(value); } catch { return []; }
+}
+
 async function importLegacy(client: ReturnType<typeof authenticatedClient>, actorId: string) {
   const db = database();
   const all: Record<string, any[]> = {};
@@ -173,6 +200,8 @@ async function importLegacy(client: ReturnType<typeof authenticatedClient>, acto
     all[table] = [];
     for (let offset = 0; ; offset += 1000) {
       const { data, error } = await client.from(table).select("*").order("id").range(offset, offset + 999);
+      // A legacy table that was never created is treated as empty instead of blocking the import.
+      if (error && ["42P01", "PGRST205", "PGRST106"].includes(String(error.code))) break;
       if (error) throw new ApiError(409, `تعذر استيراد ${table}؛ لم يتم تغيير البيانات`);
       all[table].push(...data);
       if (data.length < 1000) break;
@@ -182,19 +211,40 @@ async function importLegacy(client: ReturnType<typeof authenticatedClient>, acto
     await tx.execute(sql`SELECT pg_advisory_xact_lock(827104)`);
     const [existing] = await tx.select().from(settings).where(eq(settings.key, "migration"));
     if (existing) return existing.data;
+    // Legacy data can be messy (duplicate/blank barcodes, prices with >2 decimals, negative stock,
+    // duplicate invoice numbers). Normalise instead of failing the whole import.
+    const usedBarcodes = new Set<string>();
     const importedProducts = all.products_.map((value) => {
-      const label = `${value.name} ${value.itemCategory || ""}`;
+      const name = String(value.name ?? "").trim().slice(0, 200) || `منتج ${value.id}`;
+      const label = `${name} ${value.itemCategory || ""}`;
       const productKind = /dvr|nvr|مسجل/i.test(label) ? "dvr" : /camera|كامير/i.test(label) ? (/wireless|wifi|wi-fi|لاسلك|واي/i.test(label) ? "camera_wireless" : "camera_static") : "standard";
-      return { id: String(value.id), name: text(value.name, "اسم المنتج"), barcode: barcode(value.barcode),
-        kind: kind(value.kind || productKind), quantity: quantity(value.quantity || 0, true), priceCents: cents(value.price || 0), costCents: cents(value.cost || 0), data: value };
+      let code = String(value.barcode ?? "").trim();
+      if (!/^[\x20-\x7E]{1,100}$/.test(code) || usedBarcodes.has(code)) code = barcode(undefined);
+      usedBarcodes.add(code);
+      const validKind = ["standard", "camera_static", "camera_wireless", "dvr"].includes(value.kind) ? value.kind : productKind;
+      return { id: String(value.id), name, barcode: code, kind: kind(validKind), quantity: legacyInteger(value.quantity),
+        priceCents: legacyCents(value.price), costCents: legacyCents(value.cost), data: value };
     });
     for (let offset = 0; offset < importedProducts.length; offset += 250) await tx.insert(products).values(importedProducts.slice(offset, offset + 250));
-    const importedInvoices = all.sales_.map((value) => ({ id: String(value.id), invoiceNumber: value.invoice_number || `LEGACY-${value.id}`,
-      data: { ...value, items: (value.items || []).map((item: any) => ({ ...item, productId: String(item.productId) })) },
-      createdAt: value.created_at ? new Date(value.created_at) : new Date() }));
+    const usedInvoiceNumbers = new Set<string>();
+    const importedInvoices = all.sales_.map((value) => {
+      let invoiceNumber = String(value.invoice_number ?? "").trim() || `LEGACY-${value.id}`;
+      if (usedInvoiceNumbers.has(invoiceNumber)) invoiceNumber = `${invoiceNumber}-${value.id}`;
+      usedInvoiceNumbers.add(invoiceNumber);
+      const rawItems = typeof value.items === "string" ? safeJson(value.items) : value.items;
+      const items = Array.isArray(rawItems) ? rawItems.map((item: any) => ({ ...item, productId: String(item?.productId ?? "") })) : [];
+      const created = value.created_at ? new Date(value.created_at) : new Date();
+      return { id: String(value.id), invoiceNumber, data: { ...value, items }, createdAt: Number.isFinite(created.getTime()) ? created : new Date() };
+    });
     for (let offset = 0; offset < importedInvoices.length; offset += 250) await tx.insert(invoices).values(importedInvoices.slice(offset, offset + 250));
     for (const table of recordTables) {
-      const values = all[table].map((value) => ({ tableName: table, id: String(value.id), data: { ...value, id: String(value.id) } }));
+      const seenIds = new Set<string>();
+      const values = all[table].filter((value) => {
+        const id = String(value.id ?? "");
+        if (!id || seenIds.has(id)) return false;
+        seenIds.add(id);
+        return true;
+      }).map((value) => ({ tableName: table, id: String(value.id), data: { ...value, id: String(value.id) } }));
       for (let offset = 0; offset < values.length; offset += 250) await tx.insert(records).values(values.slice(offset, offset + 250));
     }
     const data = { completedAt: new Date().toISOString(), actorId, counts: Object.fromEntries(Object.entries(all).map(([table, rows]) => [table, rows.length])) };

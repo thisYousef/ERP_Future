@@ -1,9 +1,10 @@
-import { lazy } from "react";
+import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { Sidebar } from "./components/Sidebar";
 import { Dashboard } from "./components/Dashboard";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import Login from "./Login";
+import ResetPassword from "./ResetPassword";
 import { DatabaseSetup } from "./components/DatabaseSetup";
 import { SerialHistory } from "./components/SerialHistory";
 
@@ -58,6 +59,7 @@ export default function App() {
     <Routes>
       {/* المسار العام: صفحة تسجيل الدخول */}
       <Route path="/login" element={<Login />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
 
       {/* جميع المسارات التالية محمية وتتشارك في الـ Sidebar */}
       <Route
@@ -71,6 +73,7 @@ export default function App() {
 
               <main className="flex-1 min-h-screen bg-slate-50">
                 <div className="p-6 lg:p-8 max-w-[1800px] mx-auto">
+                  <Suspense fallback={<p role="status" className="text-slate-500 p-6" dir="rtl">جاري التحميل...</p>}>
                   <Routes>
                     <Route
                       path="/"
@@ -94,6 +97,7 @@ export default function App() {
                       element={<SupplierLedger />}
                     />
                   </Routes>
+                  </Suspense>
                 </div>
               </main>
             </div>
