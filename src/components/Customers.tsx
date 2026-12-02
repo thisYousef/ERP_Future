@@ -59,8 +59,10 @@ export function Customers() {
         transactionsCount: c.customer_payments?.[0]?.count || 0,
       }));
       setCustomers(formattedData);
-      setLoading(false);
+    } else {
+      Swal.fire("خطأ", error.message || "فشل جلب العملاء", "error");
     }
+    setLoading(false);
   };
   const fetchCustomerHistory = async (customerId: string) => {
     try {

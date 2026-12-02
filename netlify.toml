@@ -1,3 +1,10 @@
 [build]
   command = "npm run build"
   publish = "build"
+
+# Single-page app fallback: lets deep links like /sales or /invoices load after a refresh.
+# The /api/erp function declares its own path and is matched before this rule.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
