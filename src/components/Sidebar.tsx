@@ -12,10 +12,12 @@ import {
   Wallet,
   DownloadCloud,
   LogOut,
+  History,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import Swal from "sweetalert2";
 import { supabase } from "../utils/supabase/info";
+import { erp } from "../utils/erp";
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 
@@ -29,6 +31,7 @@ export function Sidebar() {
     { id: "products", label: "المنتجات", icon: Package },
     { id: "sales", label: "المبيعات", icon: ShoppingCart },
     { id: "invoices", label: "الفواتير", icon: FileText },
+    { id: "serial-history", label: "السيريالات والضمان", icon: History },
     { id: "customers", label: "العملاء", icon: Users },
     { id: "suppliers", label: "الموردين", icon: Truck },
     { id: "expenses", label: "المصروفات", icon: BarChart3 },
@@ -54,18 +57,15 @@ export function Sidebar() {
         });
 
         // جلب البيانات من كافة الجداول
-        const tables = [
-          "products_",
-          "sales_",
-          "expenses_",
-          "suppliers_",
-          "supplier_payments",
-          "customers_",
-        ];
+        const backup = await erp({ action: "backup" });
+        const tables: Record<string, any[]> = { products: backup.products, invoices: backup.invoices, serials: backup.serials, serial_history: backup.serial_history };
+        for (const record of backup.records) {
+          (tables[record.tableName] ??= []).push(record.data);
+        }
         const wb = XLSX.utils.book_new();
 
-        for (const table of tables) {
-          const { data } = await supabase.from(table).select("*");
+        for (const [table, rows] of Object.entries(tables)) {
+          const data = rows.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value !== null && typeof value === "object" ? JSON.stringify(value) : value])));
           if (data && data.length > 0) {
             const ws = XLSX.utils.json_to_sheet(data);
             XLSX.utils.book_append_sheet(wb, ws, table.replace("_", ""));
